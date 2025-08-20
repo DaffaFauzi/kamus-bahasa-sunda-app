@@ -1,177 +1,288 @@
 package com.example.dictionaryapp
 
-
-
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.dictionaryapp.models.Word
-import com.example.dictionaryapp.ui.theme.DictionaryAppTheme
-import com.example.dictionaryapp.viewmodel.WordViewModel
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import retrofit2.http.Query
-
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import androidx.navigation.compose.*
+import com.example.dictionaryapp.models.Word
+import com.example.dictionaryapp.ui.SettingsScreen
+import com.example.dictionaryapp.viewmodel.WordViewModel
+import com.example.dictionaryapp.ui.theme.DictionaryAppTheme
+import java.util.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            DictionaryScreen()
+            DictionaryAppTheme {
+                AppNavigator()
+            }
         }
     }
 }
 
 @Composable
-fun DictionaryScreen(viewModel : WordViewModel = viewModel()) {
-    val words by viewModel.words.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val searchQuery = viewModel.searchQuery
-
-    var isDarkMode  by remember { mutableStateOf(false) }
+fun AppNavigator() {
+    val navController = rememberNavController()
+    var isDarkMode by remember { mutableStateOf(false) }
+    val viewModel: WordViewModel = viewModel()
 
     DictionaryAppTheme(darkTheme = isDarkMode) {
-        Surface {
-            Scaffold(
-                modifier = Modifier.padding(17.dp),
-                topBar = {
-                    SearchBars(searchQuery) {
-                            newQuery -> viewModel.searchingWords(newQuery)
-                    }
-                }
+        Scaffold(
+            bottomBar = { BottomNavigationBar(navController) }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = "dictionary_screen",
+                modifier = Modifier.padding(innerPadding)
             ) {
-                    paddingValues ->
-
-                Column(modifier = Modifier
-                    .padding(paddingValues)
-                    .padding(horizontal = 17.dp)) {
-
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally))
-                    } else {
-                        Toggle(isDarkMode) {isDarkMode = it}
-                        WordList(words.filter {
-                            it.sorangan.contains(searchQuery)
-                        })
-                    }
+                composable("dictionary_screen") {
+                    DictionaryScreen(navController, viewModel, isDarkMode) { isDarkMode = it }
+                }
+                composable("about_screen") {
+                    ScannerScreen(navController)
+                }
+                composable("settings_screen") {
+                    SettingsScreen(viewModel, isDarkMode) { isDarkMode = it }
                 }
             }
         }
     }
-
 }
 
+@Composable
+fun DictionaryScreen(
+    navController: NavController,
+    viewModel: WordViewModel,
+    isDarkMode: Boolean,
+    onToggleDarkMode: (Boolean) -> Unit
+) {
+    val words by viewModel.words.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+    val searchQuery = viewModel.searchQuery
+    val context = LocalContext.current
+
+    val tts = remember {
+        TextToSpeech(context, null)
+    }
+    LaunchedEffect(tts) {
+        tts.language = Locale("su")
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val spokenText = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.getOrNull(0)
+        spokenText?.let {
+            viewModel.searchingWords(it)
+            Toast.makeText(context, "Mencari: $it", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Column {
+                SearchBars(
+                    searchQuery = searchQuery,
+                    onSearchQuery = { viewModel.searchingWords(it) },
+                    onVoiceSearch = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                        }
+                        launcher.launch(intent)
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .background(Color(0xFF00695C))
+                )
+                Image(
+                    painter = painterResource(id = R.drawable.kujang_icon),
+                    contentDescription = "Kujang Icon",
+                    modifier = Modifier
+                        .size(50.dp)
+                        .align(Alignment.CenterHorizontally)
+                )
+                Text(
+                    text = "Kamus Sunda",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .align(Alignment.CenterHorizontally)
+                )
+            }
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .padding(paddingValues)
+                .padding(horizontal = 17.dp)
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+            } else {
+                WordList(
+                    words.filter {
+                        it.sorangan.contains(searchQuery, ignoreCase = true) ||
+                                it.bindo.contains(searchQuery, ignoreCase = true)
+                    },
+                    tts,
+                    viewModel
+                )
+            }
+        }
+    }
+}
 
 @Composable
-fun SearchBars(searchQuery: String, onSearchQuery: (String) -> Unit) {
+fun SearchBars(
+    searchQuery: String,
+    onSearchQuery: (String) -> Unit,
+    onVoiceSearch: () -> Unit
+) {
     OutlinedTextField(
         value = searchQuery,
         onValueChange = { onSearchQuery(it) },
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
-            .shadow(6.dp, shape = RoundedCornerShape(25.dp)), // Shadow lebih smooth
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = "Search",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            .shadow(6.dp, shape = RoundedCornerShape(25.dp)),
+        leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = "Search") },
+        trailingIcon = {
+            IconButton(onClick = onVoiceSearch) {
+                Icon(Icons.Default.Mic, contentDescription = "Voice Search")
+            }
         },
         placeholder = {
             Text("Cari kata Sunda...", style = MaterialTheme.typography.bodyLarge)
         },
-        shape = RoundedCornerShape(25.dp), // Rounded lebih smooth
+        shape = RoundedCornerShape(25.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            cursorColor = MaterialTheme.colorScheme.primary
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            errorBorderColor = Color.Transparent,
+            focusedLabelColor = Color.Transparent,
+            unfocusedLabelColor = Color.Transparent
         )
     )
-    }
+}
 
 @Composable
-fun WordList(words: List<Word>) {
+fun WordList(words: List<Word>, tts: TextToSpeech, viewModel: WordViewModel) {
     LazyColumn {
-        items(words) {
-            word -> WordCard(word)
+        items(words) { word ->
+            WordCard(
+                word = word,
+                tts = tts,
+                isFavorite = viewModel.favorites.value.contains(word),
+                onToggleFavorite = viewModel::toggleFavorite
+            )
         }
     }
 }
 
 @Composable
-fun WordCard(word: Word) {
+fun WordCard(
+    word: Word,
+    tts: TextToSpeech,
+    isFavorite: Boolean,
+    onToggleFavorite: (Word) -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .shadow(4.dp, shape = RoundedCornerShape(20.dp)), // Rounded & shadow
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant // Soft color
-        ),
-        elevation = CardDefaults.cardElevation(4.dp)
+            .shadow(4.dp, shape = RoundedCornerShape(20.dp)),
+        colors = CardDefaults.cardColors()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = word.sorangan,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = word.bindo,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Text(word.sorangan, style = MaterialTheme.typography.headlineSmall)
+                    Text(word.bindo, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row {
+                    IconButton(onClick = {
+                        tts.speak(word.sorangan, TextToSpeech.QUEUE_FLUSH, null, null)
+                    }) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Play Sound")
+                    }
+                    IconButton(onClick = {
+                        onToggleFavorite(word)
+                    }) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Favorite"
+                        )
+                    }
+                }
             }
         }
     }
-
-@Composable
-fun Toggle(isDarkMode: Boolean, onToggleChange: (Boolean) -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Switch(
-            checked = isDarkMode,
-            onCheckedChange = { onToggleChange(it) }
-        )
-    }
-
 }
 
-
+@Composable
+fun BottomNavigationBar(navController: NavController) {
+    NavigationBar {
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Search, contentDescription = "Kamus") },
+            label = { Text("Kamus") },
+            selected = false,
+            onClick = { navController.navigate("dictionary_screen") }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.CameraAlt, contentDescription = "Identifikasi") },
+            label = { Text("Identifikasi") },
+            selected = false,
+            onClick = { navController.navigate("about_screen") }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.Settings, contentDescription = "Pengaturan") },
+            label = { Text("Pengaturan") },
+            selected = false,
+            onClick = { navController.navigate("settings_screen") }
+        )
+    }
+}

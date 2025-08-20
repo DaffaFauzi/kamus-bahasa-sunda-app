@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="60dp"
+    android:viewportWidth="300"
+    android:viewportHeight="60">
+
+    <!-- Motif gelombang sederhana -->
+    <path
+        android:fillColor="#00695C"
+        android:pathData="M0,30 Q50,0 100,30 T200,30 T300,30 L300,60 L0,60 Z"/>
+</vector>
